@@ -84,6 +84,17 @@ export function pageTop(o: { top: number; last: number | null; max: number; h: n
   return Math.max(0, Math.min(o.max, from + o.by * o.h));
 }
 
+// the turn of a session's chat that K (by -1) and J (1) go to. tops: each turn's top, from the top of the view; at: the
+// turn that has the focus and is on screen, else -1; end: the talk is at its end. -1: above the first one
+export function turnTo(tops: number[], at: number, end: boolean, by: -1 | 1): number {
+  const last = tops.length - 1, near = 16; // px: a turn this close to the top of the view is the one you are at
+  if (at >= 0) return Math.min(last, at + by);
+  if (end) return last;
+  if (by < 0) return tops.filter((t) => t < -near).length - 1;
+  const next = tops.findIndex((t) => t > near);
+  return next < 0 ? last : next;
+}
+
 // what one screen scrolls: an open popup first (the menu scrolls its rows only, P21b), else the body when it scrolls itself (wide screens), else the page
 export function screenBox(doc: Document): HTMLElement {
   const open = [...doc.querySelectorAll<HTMLElement>(".tab-menu-list.key-pop [role=listbox], aside.items-pop")].find((e) => e.checkVisibility?.());

@@ -7,7 +7,7 @@
 type Key = { key: string; code?: string; ctrlKey: boolean; metaKey: boolean; altKey: boolean; shiftKey?: boolean; target?: EventTarget | null };
 
 export type KeyId =
-  | "search" | "view" | "items" | "pageUp" | "pageDown" | "work" | "details" | "keys"
+  | "search" | "view" | "items" | "pageUp" | "pageDown" | "chatBox" | "turnUp" | "turnDown" | "work" | "details" | "keys"
   | "send" | "lineStart" | "lineEnd" | "boxStart" | "boxEnd";
 // where a key works: anywhere, only outside a text box, or only inside one
 export type Where = "anywhere" | "outside" | "inside";
@@ -24,6 +24,9 @@ export const KEYS: KeyDef[] = [
   { id: "items", does: "Pick an item of the tab shown (popup)", where: "outside", chord: "Ctrl+Backspace" },
   { id: "pageUp", does: "Scroll up one screen (a popup list: mark up one screen)", where: "anywhere", chord: "Ctrl+ArrowUp" },
   { id: "pageDown", does: "Scroll down one screen (a popup list: mark down one screen)", where: "anywhere", chord: "Ctrl+ArrowDown" },
+  { id: "chatBox", does: "Session chat: go to the message box", where: "outside", chord: "Slash" },
+  { id: "turnUp", does: "Session chat: the turn before", where: "outside", chord: "KeyK" },
+  { id: "turnDown", does: "Session chat: the next turn", where: "outside", chord: "KeyJ" },
   { id: "work", does: "Plan page: Work tab", where: "outside", chord: "Alt+Digit1" },
   { id: "details", does: "Plan page: Details tab", where: "outside", chord: "Alt+Digit2" },
   { id: "keys", does: "This shortcut map (popup)", where: "outside", chord: "Shift+Slash" },

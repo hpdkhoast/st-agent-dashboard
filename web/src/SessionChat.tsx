@@ -95,7 +95,7 @@ export function SessionChat({ s, runs: shared, asks, card, onOpen, onBack }: { s
         {stuck && <div><RunList runs={[stuck]} title="Your last message" /></div>}
         {moved && <p className="chat-moved small">Your message went on in a fresh session with a handoff. <button className="link" onClick={() => onOpen(moved.sessionId!)}>Open it</button></p>}
         {asks.map((i) => ( // a question or an approval stops the session, so it is open; a result to review is one line until you open it
-          <details key={i.id} className="chat-ask" open={i.kind === "question" || i.kind === "approval"}
+          <details key={i.id} tabIndex={-1} className="chat-ask" open={i.kind === "question" || i.kind === "approval"}
             onToggle={(e) => e.currentTarget.open && e.currentTarget.scrollIntoView({ block: "nearest" })}>
             <summary><KindTag item={i} />{i.title}</summary>
             {card(i)}

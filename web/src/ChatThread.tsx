@@ -1,11 +1,13 @@
 // The talk of a session: your message is a bubble on the right, the reply plain text, its work one line to open. The
 // scroll stays at the newest line until you scroll up (Talk.tsx, useStay).
-import { Fragment, memo, type ReactNode } from "react";
+import { Fragment, memo, useEffect, type ReactNode } from "react";
 import { CopyButton } from "./ApprovalCall";
 import { ownWords, workedFor } from "./chatTurns";
 import { Clamp } from "./Clamp";
 import type { Run } from "./data";
 import { useLive } from "./FileView";
+import { hit } from "./keyMap";
+import { otherPopupOpen, turnTo } from "./keyNav";
 import { Md } from "./Markdown";
 import { dt } from "./fmt";
 import type { ThreadTurn, TurnStep } from "./personal";
@@ -50,7 +52,7 @@ function Live({ run, since, session, cwd }: { run: string; since?: string; sessi
 const Reply = memo(function Reply({ turn, session, cwd }: { turn: ThreadTurn; session: string; cwd: string }) {
   const steps = turn.steps ?? [], took = workedFor(turn), calls = steps.filter((x) => x.tool).length, failed = steps.filter((x) => x.bad).length;
   return (
-    <div className="msg-reply" data-turn={turn.n}>
+    <div className="msg-reply" tabIndex={-1} data-turn={turn.n}>
       {steps.length > 0 && (
         <details className="msg-work">
           <summary>{took ? `Worked for ${took}` : "Worked"} · {calls} tool {calls === 1 ? "call" : "calls"}{failed > 0 && ` · ${failed} failed`}</summary>
@@ -70,6 +72,25 @@ export function ChatThread({ turns, here, earlier, sent, cwd, label, session, ch
   turns: ThreadTurn[]; here: Run[]; earlier?: () => void; sent: number; cwd: string; label: string; session: string; children: ReactNode; foot: ReactNode;
 }) {
   const { box, inner, away, toEnd, hold, on } = useStay(sent);
+  // K and J (keyMap.ts): the turn before and the next one, what waits for you last. The focus goes to the reply, so Tab
+  // goes on to its work and Enter opens it. K on the first turn shown loads the ones before it.
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      const by = hit(e, "turnUp") ? -1 : hit(e, "turnDown") ? 1 : 0, view = box.current?.getBoundingClientRect();
+      if (!by || !view || otherPopupOpen(document)) return;
+      e.preventDefault();
+      const turns = [...box.current!.querySelectorAll<HTMLElement>(".msg-reply, .chat-ask")];
+      const heads = turns.map((t) => (t.previousElementSibling?.matches(".msg-you") ? t.previousElementSibling : t)); // your message, above its reply
+      const at = turns.findIndex((t) => { const r = t.getBoundingClientRect(); return t.contains(document.activeElement) && r.bottom > view.top && r.top < view.bottom; });
+      const to = turnTo(heads.map((h) => h.getBoundingClientRect().top - view.top), at, !away, by);
+      if (to < 0) { if (earlier) { hold(); earlier(); } return; }
+      if (to === at) return; // J on the last one: you may be reading it
+      turns[to].focus({ preventScroll: true });
+      heads[to].scrollIntoView({ block: "start" });
+    };
+    document.addEventListener("keydown", key);
+    return () => document.removeEventListener("keydown", key);
+  });
   return (
     <>
       {/* a Tab stop, so the arrow and Page keys scroll it */}
@@ -86,7 +107,7 @@ export function ChatThread({ turns, here, earlier, sent, cwd, label, session, ch
           {here.map((r) => (
             <Fragment key={r.id}>
               <You prompt={r.ownerText ?? r.prompt ?? ""} note={r.status === "running" ? "" : r.status === "waiting" ? "waits for its turn" : r.status} cwd={cwd} />
-              {(r.status === "running" || r.status === "stopping") && <div className="msg-reply" data-chat-run={r.id}><Live run={r.id} since={r.startedAt} session={session} cwd={cwd} /></div>}
+              {(r.status === "running" || r.status === "stopping") && <div className="msg-reply" tabIndex={-1} data-chat-run={r.id}><Live run={r.id} since={r.startedAt} session={session} cwd={cwd} /></div>}
             </Fragment>
           ))}
           {children}

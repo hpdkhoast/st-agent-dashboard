@@ -1,13 +1,15 @@
 // The message box of a session's chat. Enter sends and Shift + Enter makes a new line, as chat apps do; the "send" key of
 // the shortcut map sends too, and on a touch screen Enter stays a new line. The text is kept in this browser until it is
 // sent (kept.ts).
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent as ReactKey } from "react";
 import { checkSession, sendMessage, stopRun, type Run, type RunWith, type Session } from "./data";
 import { IconButton } from "./IconButton";
 import { RunWithPicker } from "./Runs";
 import { ago, tm } from "./fmt";
 import { keepText, keptText, useKept } from "./kept";
 import { forSession, QUOTE_EVENT, takeQuote } from "./quote";
+import { hit } from "./keyMap";
+import { otherPopupOpen } from "./keyNav";
 import { onSendKey } from "./sendKey";
 
 function StatusLine({ check }: { check?: Run }) {
@@ -55,6 +57,11 @@ export function ChatComposer({ s, live, check, onSent }: { s: Session; live?: Ru
   // you left while a message was on its way and came back: the box has its words, they go when it is sent
   // eslint-disable-next-line react-hooks/exhaustive-deps -- once per box
   useEffect(() => { void onWay.get(draft)?.then(() => { if (!keptText(draft)) setText(""); }, () => undefined); }, []);
+  useEffect(() => { // "/" (keyMap.ts), from anywhere on the page
+    const key = (e: KeyboardEvent) => { if (hit(e, "chatBox") && !otherPopupOpen(document)) { e.preventDefault(); box.current?.focus(); } };
+    document.addEventListener("keydown", key);
+    return () => document.removeEventListener("keydown", key);
+  }, []);
 
   async function send() {
     if (!can) return;
@@ -73,7 +80,7 @@ export function ChatComposer({ s, live, check, onSent }: { s: Session; live?: Ru
     }
     setBusy(false);
   }
-  const keys = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+  const keys = (e: ReactKey<HTMLTextAreaElement>) => {
     onSendKey(() => void send())(e);
     // keyCode 229: Safari ends a composed letter (Vietnamese) before the Enter that took it, and says so only here
     if (e.defaultPrevented || e.key !== "Enter" || e.shiftKey || e.ctrlKey || e.altKey || e.metaKey || e.nativeEvent.isComposing || e.keyCode === 229 || matchMedia("(pointer: coarse)").matches) return;

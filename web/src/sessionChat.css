@@ -27,7 +27,8 @@
 .msg-you { display: flex; flex-direction: column; align-items: flex-end; }
 .msg-bubble { box-sizing: border-box; max-width: 80%; padding: 0.5rem 1rem; border-radius: 1.25rem; background: color-mix(in srgb, var(--fg) 8%, transparent); overflow-wrap: anywhere; }
 .msg-bubble .clamp:not(.open)::after { display: none; }
-.msg-reply { min-width: 0; } .msg-reply[data-chat-run] { margin-bottom: 0.75rem; }
+.msg-reply { min-width: 0; } .msg-you, .msg-reply, .chat-ask { scroll-margin-top: 0.5rem; }
+.msg-reply:focus-visible { outline: 2px solid var(--accent); outline-offset: 0.5rem; border-radius: 4px; } /* the turn J or K went to */ .msg-reply[data-chat-run] { margin-bottom: 0.75rem; }
 .msg-note { color: var(--muted); font-size: 0.75rem; }
 /* copy and time: there when you point at the message or reach it by Tab; the newest reply keeps them, a finger always has them */
 .msg-bar { display: flex; align-items: center; gap: 0.5rem; min-height: 1.5rem; margin-top: 0.25rem; } .msg-reply .md > :last-child { margin-bottom: 0; }

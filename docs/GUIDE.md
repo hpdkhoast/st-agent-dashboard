@@ -331,6 +331,8 @@ What you type or press inside a code:
 | Key | Where | It does |
 |---|---|---|
 | `Ctrl + Up`, `Ctrl + Down` | anywhere | scrolls one screen |
+| `/` | a session's chat, outside a text box | goes to the message box |
+| `K`, `J` | a session's chat, outside a text box | goes to the turn before or the next one, and to a question that waits for you after the last; `Tab` then goes to its work. `K` on the first turn shown loads earlier ones |
 | `Alt + 1`, `Alt + 2` | plan page, outside a text box | opens the Work tab or the Details tab |
 | Arrows, `Home`, `End` | on a tab, a run on Runs, or a step or part in the list of a plan | opens the next, the first or the last one; `Tab` then goes into it |
 | Up, Down, `Home`, `End` | on a row of the Sessions or Records list | marks the next, the first or the last row; `Enter` opens it, and `Tab` then goes on to what is beside the list |

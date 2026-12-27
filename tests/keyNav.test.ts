@@ -1,7 +1,7 @@
 // s11 (the owner, 2026-12-14): Ctrl + Space opens the search popup; Ctrl + Backspace opens the item popup again,
 // "Outside text boxes"; "Ctrl + Space only".
 import { describe, expect, it } from "vitest";
-import { isItemKey, isSearchKey, isTextBox, markJump, matches, nextAt, pageTop, rank, ranked } from "../web/src/keyNav";
+import { isItemKey, isSearchKey, isTextBox, markJump, matches, nextAt, pageTop, rank, ranked, turnTo } from "../web/src/keyNav";
 
 const k = (o: Partial<{ key: string; code: string; ctrlKey: boolean; metaKey: boolean; altKey: boolean; target: unknown }>) =>
   ({ key: "", code: "", ctrlKey: false, metaKey: false, altKey: false, target: null, ...o }) as Parameters<typeof isItemKey>[0];
@@ -158,5 +158,20 @@ describe("a held Ctrl + Up or Down pages on", () => {
   it("stops at the ends", () => {
     expect(pageTop({ top: 8800, last: null, max, h, by: 1, repeat: true })).toBe(max);
     expect(pageTop({ top: 0, last: 0, max, h, by: -1, repeat: true })).toBe(0);
+  });
+});
+
+describe("K and J go from turn to turn in a session's chat", () => {
+  const tops = [-900, -300, 200, 500]; // two turns above the top of the view, two below it
+  it("goes on from the turn that has the focus, and stops at the last", () => {
+    expect([turnTo(tops, 2, false, -1), turnTo(tops, 2, false, 1), turnTo(tops, 3, true, 1)]).toEqual([1, 3, 3]);
+  });
+  it("without the focus: the newest turn at the end of the talk, else from what is on screen", () => {
+    expect([turnTo(tops, -1, true, -1), turnTo(tops, -1, true, 1)]).toEqual([3, 3]);
+    expect([turnTo(tops, -1, false, -1), turnTo(tops, -1, false, 1)]).toEqual([1, 2]);
+    expect(turnTo([-900, 4, 300], -1, false, 1)).toBe(2); // a turn at the top is the one you are at
+  });
+  it("is -1 above the first turn, and in an empty talk", () => {
+    expect([turnTo(tops, 0, false, -1), turnTo([4, 300], -1, false, -1), turnTo([], -1, true, 1)]).toEqual([-1, -1, -1]);
   });
 });

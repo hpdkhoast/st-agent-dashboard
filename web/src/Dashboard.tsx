@@ -4,7 +4,7 @@ import { BoxTag, OnBox } from "./boxLook";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { SelectAsk } from "./SelectAsk";
 import { QUOTE_EVENT, type QuoteAsk } from "./quote";
-import { DEFAULT_LAYOUT, fit, gridColumns, loadLayout, maxWidth, MIN_PANEL, saveLayout, type Layout } from "./layout";
+import { chatScale, DEFAULT_LAYOUT, fit, gridColumns, loadLayout, maxWidth, MIN_PANEL, saveLayout, type Layout } from "./layout";
 import { SettingsSide, SettingsView } from "./Settings";
 import { OfficeTab } from "./OfficeTab";
 import { useSettings, type TabId } from "./prefs";
@@ -15,7 +15,7 @@ import { RECENT_DAYS, isRead, newestFirst, useInbox, useJobs, useLeft, useMachin
 import { PlaySessions } from "./PlaySessions";
 import { BoxChips, JobList, ModeSwitch, SearchBox } from "./Runs";
 import { RunPanes } from "./RunPanes";
-import { SessionChat } from "./SessionChat";
+import "./sessionChat.css";
 import { StartDialog, type StartKind } from "./StartDialog";
 import { HomeNeeds, HomeSide, PersonalHome } from "./PersonalHome";
 import { countTab, startCounting } from "./uses";
@@ -76,6 +76,7 @@ import { dt, nf, ago } from "./fmt";
 import { BackToTop } from "./BackToTop";
 import { CoordinatorList } from "./Coordinator";
 import { RowList, RowPick } from "./a11y";
+import { NewChat, SessionChat } from "./SessionChat";
 
 const ACTIVE_MS = 5 * 60 * 1000;
 
@@ -142,6 +143,7 @@ export function Dashboard() {
     }
     setWt("all");
     setPicked(id);
+    setChatOpen(true);
     return true;
   };
   const source = useSource(); // which bridges answer now (fs.ts)
@@ -161,6 +163,7 @@ export function Dashboard() {
   const plans = livePlans ? newestFirst(dedupe([...livePlans, ...(readPlan ? [readPlan] : []), ...morePlans.rows]), "updatedAt") : null;
   const [wt, setWt] = useState<string>("all");
   const [picked, setPicked] = useState<string | null>(null);
+  const [chatOpen, setChatOpen] = useState(false); // a phone shows the list, then the chat you press
   // the tab this browser opens on and the tabs it shows (Settings tab, this browser only); a link still opens its own tab
   const [settings] = useSettings();
   // two views (dec:732, dec:740): the last view of this browser; a link opens its own tab, in the view that lists it
@@ -215,6 +218,7 @@ export function Dashboard() {
         setWt("all");
         if (!known.current.some((x) => x.id === q.sessionId)) moreSessions.more(); // older than the last day: the next 10
         setPicked(q.sessionId);
+        setChatOpen(true);
         setTab("sessions");
       }
     };
@@ -229,7 +233,8 @@ export function Dashboard() {
   const [winW, setWinW] = useState(() => window.innerWidth);
   useEffect(() => { const f = () => setWinW(window.innerWidth); window.addEventListener("resize", f); return () => window.removeEventListener("resize", f); }, []);
   const rootPx = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16; // widths are base px (layout.ts)
-  const panes = fit({ ...layout, rightHidden: true }, winW, rootPx);
+  const scale = tab === "sessions" ? chatScale(rootPx) : 1; // the chat and its list have their own text size
+  const panes = fit({ ...layout, rightHidden: true }, winW, rootPx * scale);
   // s11 (the owner, 2026-12-14: "the left panel can access via keyboard only"; "Phone as now"): wider than 900 px the
   // left panel is never drawn beside the body; its tab's list opens as the item popup (Ctrl + Space, pick a tab; or
   // Ctrl + Backspace). 900 px and narrower keep the panel as before.
@@ -269,6 +274,8 @@ export function Dashboard() {
       const top = pageTop({ top: box.scrollTop, last: last.box === box ? last.top : null, max: box.scrollHeight - h, h, by, repeat: e.repeat });
       if (top === null) return;
       last.box = box; last.top = top;
+      // the page stands still: a later press counts from where it is then, the wheel or the chat may have moved it
+      box.addEventListener("scrollend", () => { if (Math.abs(box.scrollTop - last.top) <= 1) last.box = null; }, { once: true });
       box.scrollTo({ top, behavior: smooth ? "smooth" : "auto" });
     };
     const last: { box: HTMLElement | null; top: number } = { box: null, top: 0 };
@@ -311,9 +318,9 @@ export function Dashboard() {
   const drag = (side: "left" | "right") => (e: React.PointerEvent<HTMLDivElement>) => {
     e.preventDefault();
     // the drag starts from the width as drawn, so the edge follows the pointer 1:1 from the first move
-    const startX = e.clientX, start = panes[side], max = maxWidth(panes, side, window.innerWidth, rootPx);
+    const startX = e.clientX, start = panes[side], max = maxWidth(panes, side, window.innerWidth, rootPx * scale);
     const move = (ev: PointerEvent) => {
-      const dx = ((ev.clientX - startX) * 16) / rootPx;
+      const dx = ((ev.clientX - startX) * 16) / (rootPx * scale);
       const want = side === "left" ? start + dx : start - dx;
       // both widths are stored as drawn, so the other panel's cut width does not scale this one back down
       setLayout((l) => ({ ...l, left: panes.left, right: panes.right, [side]: Math.round(Math.max(MIN_PANEL, Math.min(max, want))) }));
@@ -376,6 +383,7 @@ export function Dashboard() {
   const waits = (i: InboxItem) => isWaiting(i) && !cancelled.has(i.reviewId ?? "");
   const waiting = (inbox ?? []).filter(waits).length;
   const asking = new Set((inbox ?? []).filter(waits).map((i) => i.sessionId));
+  const working = new Set((runs ?? []).filter((r) => r.status === "running" || r.status === "stopping").map((r) => r.sessionId));
   const item = shownItem(items.find((i) => i.id === pickedItem) ?? items.find(waits) ?? items[0], items);
   const shownPlans = inView(view, plans ?? []).filter((p) => wt === "all" || p.workType === wt);
   const toShow = planToShow(shownPlans, pickedPlan, readPlan);
@@ -463,7 +471,9 @@ export function Dashboard() {
   // a tab of the other view (found by search) switches the view first (dec:738: "Enter switches")
   const pickTab = (t: TabId) => {
     if (viewOf(t, view) !== view) switchView(otherView(view), t); else setTab(t);
-    if (t === "runs" || t === "report" || t === "home") closeItems(); else setItemsOpen(true);
+    // a popup of the same list would cover the chat; panes is still at the text size of the tab you leave
+    const listBeside = t === "sessions" && split.mode === "off" && !fit({ ...layout, rightHidden: true }, winW, rootPx * chatScale(rootPx)).leftHidden;
+    if (t === "runs" || t === "report" || t === "home" || listBeside) closeItems(); else setItemsOpen(true);
   };
 
   if (!sessions || !usage || !workTypes || !inbox) return <main className="card">Loading</main>;
@@ -485,8 +495,8 @@ export function Dashboard() {
   );
 
   return (
-    <div className={(phone && tab === "inbox" ? (phoneOpen && item ? "app phone-item" : "app phone-list") : "app") + splitClass(split.mode)}
-      style={{ gridTemplateColumns: gridColumns(shownPanes) }}>
+    <div className={(phone && (tab === "inbox" || tab === "sessions") ? ((tab === "inbox" ? phoneOpen && item : chatOpen && current) ? "app phone-item" : "app phone-list") : "app") + splitClass(split.mode)}
+      style={{ gridTemplateColumns: gridColumns(shownPanes, scale), ["--chat-zoom" as string]: scale }}>
       <header className={topFolded ? "top folded" : "top"}>
         {/* the slim bar: where you are, what waits, what is wrong, Start. The rest is in the ⋯ menu (TopMenu.tsx) */}
         {topFolded && <button className="chip fold-top" aria-expanded={false} title="Show the top bar" aria-label="Show the top bar" onClick={() => setTopFolded(false)}>▾</button>}
@@ -561,7 +571,7 @@ export function Dashboard() {
       <ShortcutPopup />
       {keyNav && <TabMenu popup tab={openTab} onPick={pickTab} tabs={menuTabs} actions={menuActions} list={menuList} codes={codeCtx} />}
       {keyNav && itemsOpen && <div className="key-pop-back" aria-hidden="true" onMouseDown={closeItems} />}
-      <aside className={listPop ? "side key-pop items-pop" : rail ? "side rail" : "side"} hidden={rail ? false : keyNav ? !itemsOpen : panes.leftHidden} tabIndex={-1}
+      <aside className={listPop ? "side key-pop items-pop" : rail ? (tab === "sessions" ? "side rail threads" : "side rail") : "side"} hidden={rail ? false : keyNav ? !itemsOpen : panes.leftHidden} tabIndex={-1}
         role={listPop ? "dialog" : undefined} aria-label={listPop ? `Pick an item of ${tab}` : rail ? (tab === "records" ? "Records" : "Sessions") : undefined}
         onKeyDown={listPop ? (e) => e.key === "Escape" && (e.preventDefault(), closeItems()) : undefined}
         onBlur={keyNav && itemsOpen ? closeOnLeave(() => setItemsOpen(false)) : undefined}
@@ -611,18 +621,20 @@ export function Dashboard() {
         ) : (
         <>
         <div className="pad">
+          {!listPop && <button className="new-chat-btn" onClick={() => setStarting("session")}>+ New session</button>}
           <LocalSearch onPick={openSession} />
           <DigestView />
         </div>
         <RowList one={rail && !itemsOpen}>
           {shown.map((s) => (
-            <li key={s.id} className={s.id === current?.id ? "row on" : "row"} onClick={() => setPicked(s.id)}>
+            <li key={s.id} className={s.id === current?.id ? "row on" : "row"} onClick={() => { setPicked(s.id); setChatOpen(true); }}>
               <RowPick on={s.id === current?.id}>
-              <span className={asking.has(s.id) ? "dot wait" : isActive(s) ? "dot live" : "dot"} />
+              <span className={asking.has(s.id) ? "dot wait" : working.has(s.id) || isActive(s) ? "dot live" : "dot"} />
               <div className="grow">
                 <div className="title"><PersonalTag x={s} />{s.title}</div>
+                <div className="row-where muted small">{s.cwd?.split(/[\\/]/).filter(Boolean).at(-1)}<OnBox name={s.machine} /></div>
                 <div className="muted small">
-                  {asking.has(s.id) && <b className="wait-fg">needs you · </b>}{s.workType}<OnBox name={s.machine} /> · {ago(s.lastAt)} · {num(s.tokens.total)} tok · {usd(s.tokens.costUsd)}
+                  {asking.has(s.id) ? <b className="wait-fg">needs you · </b> : working.has(s.id) && <b className="working">working · </b>}<span className="row-more">{s.workType}<OnBox name={s.machine} /> · </span>{ago(s.lastAt)}<span className="row-more"> · {num(s.tokens.total)} tok · {usd(s.tokens.costUsd)}</span>
                 </div>
               </div>
               </RowPick>
@@ -716,9 +728,9 @@ export function Dashboard() {
           )
         ) : (
           <>
-            {current ? <SessionChat key={current.id} s={current} runs={runs ?? []} onOpen={(id) => void openSession(id)}
+            {current ? <SessionChat key={current.id} s={current} runs={runs ?? []} onOpen={(id) => void openSession(id)} onBack={phone ? () => setChatOpen(false) : undefined}
               asks={newestFirst((inbox ?? []).filter((i) => i.sessionId === current.id && waits(i)), "createdAt").reverse()} card={inboxCard} />
-              : <p className="muted">Pick a session.</p>}
+              : <NewChat onStart={() => setStarting("session")} />}
           </>
         )}
       </main>

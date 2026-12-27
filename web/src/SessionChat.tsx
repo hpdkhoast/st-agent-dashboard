@@ -1,21 +1,21 @@
-// The Sessions tab as a chat: the talk in the middle, what waits for you and what runs now at its end, the message box
-// under it. What is about the session (folder, tokens, files, a plan from it) opens from Details.
-import { useEffect, useRef, useState, type ReactNode } from "react";
+// The Sessions tab as a chat: the talk (ChatThread.tsx), what waits for you and what runs now at its end,
+// the message box under it (ChatComposer.tsx). What is about the session (folder, tokens, files, a plan from it) opens
+// from Details.
+import { useMemo, useState, type ReactNode } from "react";
 import { BoxTag } from "./boxLook";
-import { checkSession, newestFirst, sendMessage, stopRun, useMovedRuns, useSessionRuns, type Run, type RunWith, type InboxItem, type Session, type Tokens } from "./data";
+import { newestFirst, useMovedRuns, useSessionRuns, type Run, type InboxItem, type Session, type Tokens } from "./data";
 import { num, usd } from "./Dashboard";
-import { LiveText } from "./FileView";
-import { IconButton } from "./IconButton";
 import { KindTag } from "./Inbox";
 import { Md } from "./Markdown";
-import { LIVE, PlanFromSession, RunList, RunWithPicker } from "./Runs";
+import { LIVE, PlanFromSession, RunList } from "./Runs";
 import { BarItem } from "./StatusBar";
-import { ChatTurn, Said, Talk, useTalk } from "./Talk";
-import { ago, dt, nf, tm } from "./fmt";
-import { useKept } from "./kept";
-import { forSession, QUOTE_EVENT, takeQuote } from "./quote";
-import { onSendKey, sendKeyHint } from "./sendKey";
+import { useTalk } from "./Talk";
+import { ChatComposer } from "./ChatComposer";
+import { ChatThread } from "./ChatThread";
+import { ago, dt, nf } from "./fmt";
 import { turnsBefore } from "./chatTurns";
+
+const PAGE = 10; // turns shown at first, and that many more on a press
 
 function TokenTable({ t }: { t: Tokens }) {
   const rows: [string, number][] = [
@@ -35,82 +35,12 @@ function TokenTable({ t }: { t: Tokens }) {
   );
 }
 
-function StatusLine({ check }: { check?: Run }) {
-  const c = check?.check;
-  if (!check) return <span className="muted">Status: not checked yet.</span>;
-  if (!c) return <span className="muted">Status: asking the PC.</span>;
-  const when = `checked ${ago(check.endedAt)}`;
-  if (c.open === null) return <span>Status: the PC could not read its process list ({when}).</span>;
-  const turn = c.turn ? "a turn is running" : "no turn running";
-  const open = c.open
-    ? `open in ${c.openIn === "app" ? "the app" : "a terminal"} since ${tm(c.openSince!)}: messages wait`
-    : "closed: messages go now";
-  return <span>Status: {open}, {turn} ({when}).</span>;
-}
-
 export const remoteUrl = (id: string) => `https://claude.ai/code/${id.replace(/^cse_/, "session_")}`;
 
-function Composer({ s, live, check, onSent }: { s: Session; live?: Run; check?: Run; onSent: () => void }) {
-  const [text, setText] = useKept(`session.${s.id}`);
-  const box = useRef<HTMLTextAreaElement>(null);
-  useEffect(() => {
-    // "Ask about this" on words of this session or of its runs (SelectAsk.tsx): the quote lands here
-    const fill = () => {
-      const q = takeQuote(forSession(s.id));
-      if (!q) return;
-      setText((t) => (t.trim() ? t.trimEnd() + "\n\n" : "") + q.text + "\n\n");
-      setTimeout(() => {
-        const el = box.current;
-        if (!el) return;
-        el.focus();
-        el.setSelectionRange(el.value.length, el.value.length);
-      }, 0);
-    };
-    fill();
-    window.addEventListener(QUOTE_EVENT, fill);
-    return () => window.removeEventListener(QUOTE_EVENT, fill);
-  }, [s.id]);
-  const [w, setW] = useState<RunWith>({});
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  const fail = (e: unknown) => setError(String((e as { code?: string }).code ?? e));
-
-  async function send() {
-    if (!text.trim()) return setError("Write a message first.");
-    setBusy(true);
-    try {
-      await sendMessage(s.machine, s.id, s.cwd, text.trim(), w);
-      setText("");
-      onSent();
-    } catch (e) {
-      fail(e);
-    }
-    setBusy(false);
-  }
-
-  return (
-    <div className="chat-foot">
-      <div className="chat-box">
-        <textarea ref={box} rows={2} value={text} aria-label="Message to this session" placeholder={`What should the session do next? (${sendKeyHint()})`}
-          onKeyDown={onSendKey(send, busy)} onChange={(e) => (setText(e.target.value), setError(""))} />
-        <div className="chat-row">
-          <RunWithPicker box={s.machine} value={w} onChange={setW} compact fresh />
-          {live && <IconButton kind="stop" label={live.status === "stopping" ? "Stopping" : "Stop this run"} disabled={live.status === "stopping"} onClick={() => stopRun(live.machine, live.id).catch(fail)} />}
-          <IconButton kind="send" label="Send" title={sendKeyHint()} disabled={busy} onClick={send} />
-        </div>
-      </div>
-      {error && <p className="bad small" role="alert">{error}</p>}
-      <p className="small chat-status">
-        <StatusLine check={check} />{" "}
-        <button className="link" onClick={() => checkSession(s.machine, s.id)} disabled={check?.status === "new"}>{check?.status === "new" ? "Checking" : "Check now"}</button>
-      </p>
-    </div>
-  );
-}
-
-// asks: the inbox items of this session that wait for you, card: how one is drawn; onOpen: opens another session
-export function SessionChat({ s, runs: shared, asks, card, onOpen }: { s: Session; runs: Run[]; asks: InboxItem[]; card: (i: InboxItem) => ReactNode; onOpen: (id: string) => void }) {
+// asks: the inbox items of this session that wait for you, card: how one is drawn; onOpen: opens another session; onBack: a phone's way back to the list
+export function SessionChat({ s, runs: shared, asks, card, onOpen, onBack }: { s: Session; runs: Run[]; asks: InboxItem[]; card: (i: InboxItem) => ReactNode; onOpen: (id: string) => void; onBack?: () => void }) {
   const [sent, setSent] = useState(0);
+  const [most, setMost] = useState(PAGE);
   const own = useSessionRuns(s.id), left = useMovedRuns(s.id);
   const runs = [...new Map([...shared, ...own].map((r) => [r.id, r] as const)).values()];
   const mine = newestFirst(runs.filter((r) => r.action === "message" && r.sessionId === s.id), "createdAt");
@@ -122,11 +52,17 @@ export function SessionChat({ s, runs: shared, asks, card, onOpen }: { s: Sessio
   // your last message when it did not go through, with its Continue, until the talk goes on past it
   const last = mine[0], past = !!last && Date.parse(got?.turns.at(-1)?.at ?? "") > Date.parse(last.createdAt ?? "");
   const stuck = last && !past && (last.status === "failed" || last.status === "lost" || (last.status === "paused" && !last.continuedBy)) ? last : undefined;
+  // no log here (another PC, or deleted): what the synced record holds of it
+  const turns = useMemo(() => got ? turnsBefore(got.turns, live)
+    : typeof talk === "string" && (s.lastPrompt || s.lastReply) ? [{ n: 0, at: "", prompt: s.lastPrompt ?? "", text: s.lastReply ?? "" }] : [],
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- of the live run only its start counts
+    [got, talk, live?.id, live?.startedAt, s.lastPrompt, s.lastReply]);
   const files = (name: string, l: string[]) => l.length > 0 && <><dt>{name}</dt><dd><Md text={l.map((p) => `- \`${p}\``).join("\n")} cwd={s.cwd} /></dd></>;
   return (
     <article className="chat" data-quote-session={s.id}>
       <button className="skip" onClick={(e) => e.currentTarget.parentElement?.querySelector<HTMLElement>(".chat-box textarea")?.focus()}>Go to the message box</button>
       <header className="chat-head">
+        {onBack && <button className="link" onClick={onBack}>‹ Sessions</button>}
         <h1>{s.title}</h1>
         <p className="muted small">{s.workType} · <BoxTag name={s.machine} /> · {s.cwd} · {num(s.tokens.total)} tok · {usd(s.tokens.costUsd)}</p>
         <BarItem name="session" title="Details" label="Details">{() => <>
@@ -153,28 +89,30 @@ export function SessionChat({ s, runs: shared, asks, card, onOpen }: { s: Sessio
           </p>
         </>}</BarItem>
       </header>
-      <Talk key={s.id} label={`Chat of ${s.title}`} items={got ? turnsBefore(got.turns, live) : []} sent={sent} data-session-chat={s.id}
-        row={(t) => <ChatTurn key={t.n} t={t} cwd={s.cwd} />}>
+      <ChatThread turns={turns.slice(-most)} here={here} earlier={turns.length > most ? () => setMost(most + PAGE) : undefined} sent={sent} cwd={s.cwd} label={`Chat of ${s.title}`} session={s.id}
+        foot={<ChatComposer s={s} live={live} check={runs.find((r) => r.action === "check" && r.sessionId === s.id)} onSent={() => setSent((n) => n + 1)} />}>
         {!got && <p className="muted small">{typeof talk === "string" ? talk : "Reading the chat from the PC"}</p>}
-        {/* no log here (another PC, or deleted): what the synced record holds of it */}
-        {typeof talk === "string" && <>{s.lastPrompt && <Said text={s.lastPrompt} cwd={s.cwd} />}{s.lastReply && <div className="talk-reply"><Md text={s.lastReply} cwd={s.cwd} /></div>}</>}
-        {here.map((r) => (
-          <div key={r.id} className="talk-in" data-chat-run={r.id}>
-            <Said text={r.ownerText ?? r.prompt ?? ""} cwd={s.cwd} note={r.status === "running" ? "" : r.status === "waiting" ? "waits for its turn" : r.status} />
-            {(r.status === "running" || r.status === "stopping") && <div className="talk-reply"><LiveText run={r.id} cwd={s.cwd} /></div>}
-          </div>
-        ))}
-        {stuck && <RunList runs={[stuck]} title="Your last message" />}
-        {moved && <p className="talk-moved small">Your message went on in a fresh session with a handoff. <button className="link" onClick={() => onOpen(moved.sessionId!)}>Open it</button></p>}
+        {stuck && <div><RunList runs={[stuck]} title="Your last message" /></div>}
+        {moved && <p className="chat-moved small">Your message went on in a fresh session with a handoff. <button className="link" onClick={() => onOpen(moved.sessionId!)}>Open it</button></p>}
         {asks.map((i) => ( // a question or an approval stops the session, so it is open; a result to review is one line until you open it
-          <details key={i.id} className="talk-ask" open={i.kind === "question" || i.kind === "approval"}
+          <details key={i.id} className="chat-ask" open={i.kind === "question" || i.kind === "approval"}
             onToggle={(e) => e.currentTarget.open && e.currentTarget.scrollIntoView({ block: "nearest" })}>
             <summary><KindTag item={i} />{i.title}</summary>
             {card(i)}
           </details>
         ))}
-      </Talk>
-      <Composer key={"box " + s.id} s={s} live={live} check={runs.find((r) => r.action === "check" && r.sessionId === s.id)} onSent={() => setSent((n) => n + 1)} />
+      </ChatThread>
     </article>
+  );
+}
+
+/** Sessions with none picked: the start of a new one, as a chat app opens. */
+export function NewChat({ onStart }: { onStart: () => void }) {
+  return (
+    <div className="chat-new">
+      <h1>What should Claude work on?</h1>
+      <p className="muted">Pick a session from the list to go on with it, or start a new one.</p>
+      <button className="primary" onClick={onStart}>New session</button>
+    </div>
   );
 }

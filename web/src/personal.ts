@@ -96,7 +96,10 @@ export const liveLine = (r: Run | undefined, text = ""): string =>
 // The thread's answer from the bridge (texts.py thread): the whole talk and the files.
 // from, steps: when the turn was asked and its work up to the reply (tool "" is something said between two calls); a bridge
 // with older code does not send them
-export type TurnStep = { tool: string; what: string; wrote?: boolean };
+// id: the call, opened from the log with its diff and output (ToolRow.tsx); cmd: a command's first line; bad: it failed;
+// more: files a command changed that the log counts but does not name
+export type FileChange = { path: string; add: number; del: number; how?: "new" | "deleted" };
+export type TurnStep = { tool: string; what: string; wrote?: boolean; id?: string; cmd?: string; bad?: boolean; files?: FileChange[]; more?: number };
 export type ThreadTurn = { n: number; at: string; prompt: string; text: string; from?: string; steps?: TurnStep[] };
 export type Thread = { sessionId: string; cwd: string; first: string; turns: ThreadTurn[]; read: string[]; wrote: string[] };
 export type StripItem = { k: "folder" | "read" | "wrote" | "first ask" | "session" | "started"; v: string; full?: string[] };

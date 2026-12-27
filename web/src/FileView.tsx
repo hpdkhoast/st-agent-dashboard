@@ -8,6 +8,7 @@ import { Md } from "./Markdown";
 import { Clamp } from "./Clamp";
 import { dt, nf } from "./fmt";
 import { getSettings } from "./prefs";
+import type { TurnStep } from "./personal";
 
 // The file viewer (the owner's idea, 2026-11-01: "just move binary to render it on the page using my local instance").
 // A tap on a file path asks the bridge on the owner's PC, through the owner's Cloudflare Tunnel, for a 10-minute
@@ -44,18 +45,19 @@ export const pcText = (body: { session?: string; turn?: number; run?: string; re
 
 // The running turn, streamed by claude into the run's .out on the PC (step i3, the owner's choice, 2026-11-12: "Token
 // stream"): asked every 2 s while the run is running, shown, never stored (no Firestore write).
-export type PcLive = { text: string; chars: number; cut: boolean; tools: number; started: boolean; done: boolean };
+// steps: the same turn as a finished one's rows (the chat draws them, ToolRow.tsx), more: how many before them are left out
+export type PcLive = { text: string; chars: number; cut: boolean; tools: number; started: boolean; done: boolean; steps?: TurnStep[]; more?: number };
 export const LIVE_EVERY_MS = 2000;
 export const pcLive = (run: string) => bridgePostAny<PcLive>("/text", { live: run }).then((r) => r.answer);
 
-export function LiveText({ run, cwd }: { run: string; cwd: string }) {
+export function useLive(run: string): PcLive | string | null {
   const [got, setGot] = useState<PcLive | string | null>(null);
   useEffect(() => {
     let on = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const ask = () =>
       pcLive(run)
-        .then((r) => on && setGot(r), (e) => on && setGot(String(e.message ?? e)))
+        .then((r) => on && setGot(r), (e) => on && setGot((was) => (was && typeof was === "object" ? was : String(e.message ?? e)))) // one failed ask keeps what is shown
         .finally(() => {
           if (on) timer = setTimeout(ask, LIVE_EVERY_MS);
         });
@@ -65,6 +67,11 @@ export function LiveText({ run, cwd }: { run: string; cwd: string }) {
       clearTimeout(timer);
     };
   }, [run]);
+  return got;
+}
+
+export function LiveText({ run, cwd }: { run: string; cwd: string }) {
+  const got = useLive(run);
   if (typeof got === "string") return <p className="muted small">{got}</p>;
   if (!got) return <p className="muted small">asking the PC</p>;
   if (!got.started) return <p className="muted small">claude is starting on the PC</p>;

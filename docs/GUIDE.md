@@ -206,7 +206,7 @@ You can use the whole page with the keyboard. One box opens every tab and action
 2. Type a few letters. The rows that match move up, best first. The other rows stay under them, dimmed.
 3. Move the mark with `Up` and `Down`. `Enter` or `Tab` opens the marked row.
 4. A tab opens with its item popup: the tab's own list with a search box. Pick a plan, a session or an inbox item the
-   same way. Runs, Report and Home open with no item popup.
+   same way. Runs, Report and Home open with no item popup, and Sessions has its list beside the chat.
 5. `Ctrl + Backspace` opens the item popup again. It works outside a text box.
 
 Keys inside a popup list:
@@ -295,10 +295,23 @@ What you type or press inside a code:
 
 ### Sessions as a chat
 
-- The list of sessions stays on the left of a wide window; "needs you" marks one that waits for your answer.
+- The list of sessions stays on the left of a wide window, with "+ New session" on top; "needs you" marks one that waits
+  for your answer and "working" one with a run going. It shows a title, its folder and when; `Ctrl + Backspace` opens the
+  same list with tokens, cost, "no project" and the daily digest. On a phone the list and the chat are two screens; "‹ Sessions" goes back.
+- `Enter` sends, `Shift + Enter` makes a new line; `Ctrl + Enter` sends too. On a touch screen `Enter` makes a new line. A text
+  you did not send stays in the box, also after a reload, and a message that could not be sent comes back into it.
+- You can send while a run goes: the message waits for its turn.
+- The chat has its own text size, about 16 px at the page's default size. A larger size in Settings makes it larger.
 - The chat is read from the session's log on its machine each time and is not stored. "Worked for ..." opens the tool calls of
-  that turn; the files it changed are under the reply.
-- A run going now shows live at the end, with Stop beside Send. A message that failed or paused stays there with its Continue.
+  that turn and says how many failed. The copy button under a message shows when you point at it.
+- Each tool call is one line: the file or the command, the lines it added and removed, and "failed". Press it to see the diff
+  and the output (the last 20,000 characters).
+- The files a turn changed are under its reply with their added and removed lines, also the files a shell command changed. Press
+  one for its diff.
+- A call that names a file that can hold a key (`.env`, `.pem` and the like), or whose output quotes one, shows no text here, and
+  values such as `DB_PASSWORD=...` are replaced. A key that a command prints in another way is not recognised.
+- A run going now shows live at the end with the same lines, and Stop is beside Send. A message that failed or paused
+  stays there with its Continue.
 - What the session asks you (a question, an approval, a result to review) is answered inside the chat, the same card as in the
   Inbox.
 - Details, at the top right, has the folder, tokens, files, the messages you sent and "Plan from this session".

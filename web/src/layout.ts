@@ -71,6 +71,11 @@ export const maxWidth = (s: Shown, side: "left" | "right", windowWidth: number, 
 };
 
 // The grid columns for what is drawn: a hidden panel and its handle take no room; widths in rem grow with the text.
-export const gridColumns = (s: Shown) =>
-  `${s.leftHidden ? "0 0" : `${w(s.left)} ${GUT}px`} 1fr ${s.rightHidden ? "0 0" : `${GUT}px ${w(s.right)}`}`;
+// scale: a left list drawn smaller than the page (Sessions, chatScale) is as much narrower.
+export const gridColumns = (s: Shown, scale = 1) =>
+  `${s.leftHidden ? "0 0" : `${w(s.left * scale)} ${GUT}px`} 1fr ${s.rightHidden ? "0 0" : `${GUT}px ${w(s.right)}`}`;
 const w = (base: number) => `${base / 16}rem`;
+
+/** The chat and its list read at a normal text size (18 px root, about 16 px words) whatever the page's own size; a page
+ *  set smaller than that is left alone, one set larger than the default grows it. */
+export const chatScale = (rootPx: number) => Math.min(1, Math.max(18, rootPx * 0.5625) / rootPx);

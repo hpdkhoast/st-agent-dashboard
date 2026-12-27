@@ -13,7 +13,7 @@ page asks every 2 s while the run is running; no Firestore write.
 
 The page asks POST /text on the file viewer (files.py) with {"session": id, "turn": n} (no turn: the last one),
 {"run": id}, or {"pictures": run id, "since": the run's start} for the pictures the run made (pictures_of), or
-{"thread": id} for a session's whole talk and its files (s5), or
+{"thread": id} for a session's whole talk and its files (s5), with "calls": tool calls of it by id, opened (toolcalls.py), or
 {"reply": {"session": id, "item": inbox item id, "k": n}} for the n-th (from 0) inbox_reply the session
 made on that item, read from its inbox_reply tool call in the log (the owner's choice, 2026-11-08: "From the PC too").
 Secrets are replaced as everywhere else (redact), with no length cap.
@@ -30,18 +30,23 @@ from pathlib import Path
 
 from .redact import redact
 from .runs import parse_result
+from .toolcalls import WRITE_TOOLS, add_answers, add_steps, calls_of, changed, message, rows, text_of
 
 NO_CAP = 1 << 30
 PROMPT_PREVIEW = 160
 NL, BR = chr(10), chr(10) * 2  # a line end; a blank line between a turn's steps
 LIVE_TAIL = 8000  # the live view shows the last 8,000 chars; the whole result comes from {"run"} once it ends
+LIVE_STEPS = 50  # and the last 50 steps, asked every 2 s; the finished turn has them all
 
 
 def live_of(out: str) -> dict:
     """The running turn from a stream .out: the streamed text, a "- tool: <name>" line per tool call, whether claude
-    has started and whether its result is in. A subagent's events (parent_tool_use_id) are left out. A line still
+    has started and whether its result is in. steps: the same turn as a finished one's rows (toolcalls.py), for the chat;
+    more: how many before them are left out. A subagent's events (parent_tool_use_id) are left out. A line still
     being written (no newline yet, not JSON) is skipped and read on the next ask."""
     parts: list[str] = []
+    steps: dict[str, dict] = {}
+    now = ""  # words still streaming: the whole message with them has not come yet
     started = done = False
     tools = 0
     for line in out.splitlines():
@@ -56,18 +61,31 @@ def live_of(out: str) -> dict:
             started = True
         elif t == "result":
             done = True
+        elif t == "assistant":
+            m = message(e)
+            add_steps(steps, m.get("id") or "", m.get("content"), NO_CAP)
+            now = ""
+        elif t == "user":
+            add_answers(steps, message(e).get("content"), e.get("tool_use_result"))
         elif t == "stream_event":
             ev = e.get("event") or {}
             if ev.get("type") == "content_block_start" and (ev.get("content_block") or {}).get("type") == "tool_use":
                 tools += 1
-                parts.append(f"{BR}- tool: {ev['content_block'].get('name', '?')}{BR}")
+                name, cid = ev["content_block"].get("name", "?"), ev["content_block"].get("id")
+                parts.append(f"{BR}- tool: {name}{BR}")
+                if now.strip():  # a local model's run has no whole messages (localtools.py), only this stream
+                    steps[f"said{len(steps)}"] = {"tool": "", "what": redact(now, NO_CAP)}
+                    now = ""
+                steps.setdefault(cid or f"call{len(steps)}", {"tool": name, "what": ""})  # its file or command comes with the whole message
             elif ev.get("type") == "content_block_delta" and (ev.get("delta") or {}).get("type") == "text_delta":
                 parts.append(ev["delta"].get("text", ""))
+                now += parts[-1]
             elif ev.get("type") == "message_start" and parts and not parts[-1].endswith(NL):
                 parts.append(BR)
     text = "".join(parts).strip()
+    work = rows(steps) + ([{"tool": "", "what": redact(now, NO_CAP)}] if now.strip() else [])
     return {"text": text[-LIVE_TAIL:], "chars": len(text), "cut": len(text) > LIVE_TAIL, "tools": tools,
-            "started": started, "done": done}
+            "started": started, "done": done, "steps": work[-LIVE_STEPS:], "more": max(0, len(work) - LIVE_STEPS)}
 
 
 # The pictures a run made (the owner's words, 2026-12-08: "the picture taken is not show on the run item which is a
@@ -175,40 +193,11 @@ def pictures_of(out: str, since: float, until: float) -> list[dict]:
     return sorted(found, key=lambda x: x["at"], reverse=True)
 
 
-def _text_of(content) -> str:
-    if isinstance(content, str):
-        return content
-    if isinstance(content, list):
-        return "\n".join(b.get("text", "") for b in content if isinstance(b, dict) and b.get("type") == "text")
-    return ""
-
-
-WRITE_TOOLS = ("Write", "Edit", "MultiEdit", "NotebookEdit")
-STEP_KEYS = ("description", "file_path", "notebook_path", "command", "pattern", "query", "url", "skill", "prompt", "note", "title", "question")
-
-
-def _add_steps(steps: dict, mid: str, content) -> None:
-    """The work of a turn, in order: each tool call in one line, and what was said between them. A streamed line that comes
-    again (the same call id, or the same message's text) takes the older one's place."""
-    for b in content if isinstance(content, list) else []:
-        if not isinstance(b, dict):
-            continue
-        if b.get("type") == "tool_use":
-            inp = b.get("input") if isinstance(b.get("input"), dict) else {}
-            what = next((str(inp[k]).strip() for k in STEP_KEYS if str(inp.get(k) or "").strip()), "")
-            name = str(b.get("name") or "")
-            steps[b.get("id") or f"call{len(steps)}"] = {"tool": name, "what": redact(what.split(NL)[0], 300),
-                                                         **({"wrote": True} if name in WRITE_TOOLS and what else {})}
-        elif b.get("type") == "text" and str(b.get("text") or "").strip():
-            steps.pop("text " + mid, None)
-            steps["text " + mid] = {"tool": "", "what": redact(b["text"].strip(), 2000)}
-
-
 def turns_of(path: Path, prompt_chars: int = PROMPT_PREVIEW, steps: bool = False) -> list[dict]:
     """The turns of one log: each starts at a line the owner (or a dashboard message) typed and ends with the last
     assistant text before the next one. A response streams as several lines with one message id: the last line of an
     id holds its whole text, so the turn's reply is the last id's last line. steps: also when the turn was asked ("from")
-    and its work up to the reply (_add_steps)."""
+    and its work up to the reply (toolcalls.py)."""
     turns: list[dict] = []
     with open(path, "rb") as f:
         for raw in f:
@@ -216,17 +205,20 @@ def turns_of(path: Path, prompt_chars: int = PROMPT_PREVIEW, steps: bool = False
                 d = json.loads(raw)
             except (ValueError, UnicodeDecodeError):
                 continue
-            kind = d.get("type")
-            m = d.get("message") or {}
+            if not isinstance(d, dict):
+                continue
+            kind, m = d.get("type"), message(d)
             if kind == "user" and not d.get("isMeta"):
-                text = _text_of(m.get("content"))
+                if steps and turns:
+                    add_answers(turns[-1]["_steps"], m.get("content"), d.get("toolUseResult"))
+                text = text_of(m.get("content"))
                 if text.strip():
                     turns.append({"n": len(turns) + 1, "at": d.get("timestamp") or "", "prompt": text.strip(), "_ids": {},
                                   "from": d.get("timestamp") or "", "_steps": {}})
             elif kind == "assistant" and turns and m.get("model") != "<synthetic>":
                 if steps:
-                    _add_steps(turns[-1]["_steps"], m.get("id") or "", m.get("content"))
-                text = _text_of(m.get("content"))
+                    add_steps(turns[-1]["_steps"], m.get("id") or "", m.get("content"))
+                text = text_of(m.get("content"))
                 if text.strip():
                     ids = turns[-1]["_ids"]
                     mid = m.get("id") or f"line{len(ids)}"
@@ -239,7 +231,7 @@ def turns_of(path: Path, prompt_chars: int = PROMPT_PREVIEW, steps: bool = False
         out.append({"n": t["n"], "at": t["at"], "prompt": redact(t["prompt"], prompt_chars), "text": redact(text, NO_CAP)})
         if steps:
             t["_steps"].pop("text " + next(reversed(t["_ids"]), ""), None)  # the reply itself is "text"
-            out[-1].update({"from": t["from"], "steps": list(t["_steps"].values())})
+            out[-1].update({"from": t["from"], "steps": rows(t["_steps"])})
     return out
 
 
@@ -247,7 +239,8 @@ READ_TOOLS = ("Read",)
 
 
 def files_of(path: Path) -> dict[str, list[str]]:
-    """The files a session read and wrote, in first-use order, from its file tool calls (s5 thread's context strip)."""
+    """The files a session read and wrote, in first-use order, from its file tool calls and the files its commands
+    changed (s5 thread's context strip)."""
     read: list[str] = []
     wrote: list[str] = []
     with open(path, "rb") as f:
@@ -256,9 +249,14 @@ def files_of(path: Path) -> dict[str, list[str]]:
                 d = json.loads(raw)
             except (ValueError, UnicodeDecodeError):
                 continue
-            if not isinstance(d, dict) or d.get("type") != "assistant":
+            if not isinstance(d, dict):
                 continue
-            for b in (d.get("message") or {}).get("content") or []:
+            for fp, _, _ in changed("", {}, d.get("toolUseResult")):
+                if fp not in wrote:
+                    wrote.append(fp)
+            if d.get("type") != "assistant":
+                continue
+            for b in message(d).get("content") or []:
                 if not isinstance(b, dict) or b.get("type") != "tool_use":
                     continue
                 name, inp = b.get("name"), b.get("input") or {}
@@ -382,6 +380,14 @@ class Texts:
         return {"sessionId": session_id, "cwd": cwd, "first": turns[0]["prompt"] if turns else "", "turns": turns,
                 **files_of(path)}
 
+    def calls(self, session_id: str, ids: list[str]) -> dict:
+        """Tool calls of a session, opened: what each asked, what came back, its diffs (toolcalls.calls_of)."""
+        path = self.log_of(session_id)
+        got = path and ids and calls_of(path, ids)
+        if not got:
+            raise ValueError("this call is not in the session's log on this PC")
+        return {"calls": got}
+
     def run(self, run_id: str) -> dict:
         if not self.out_dir or not run_id or not run_id.isalnum():
             raise ValueError("no record of this run on this PC")
@@ -417,7 +423,7 @@ class Texts:
             raise ValueError("no record of this run on this PC")
         path = self.out_dir / f"{run_id}.out"
         if not path.is_file():
-            return {"text": "", "chars": 0, "cut": False, "tools": 0, "started": False, "done": False}
+            return {"text": "", "chars": 0, "cut": False, "tools": 0, "started": False, "done": False, "steps": [], "more": 0}
         out = path.read_text(encoding="utf-8", errors="replace")
         r = live_of(out)
         r["text"] = redact(r["text"], NO_CAP)
@@ -440,6 +446,8 @@ class Texts:
             r = body["reply"]
             k = r.get("k", 0)
             return self.reply(str(r.get("session", "")), str(r.get("item", "")), int(k) if isinstance(k, (int, float)) else 0)
+        if body.get("thread") and isinstance(body.get("calls"), list):
+            return self.calls(str(body["thread"]), [str(x) for x in body["calls"] if x])
         if body.get("thread"):
             return self.thread(str(body["thread"]))
         if body.get("session"):

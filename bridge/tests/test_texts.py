@@ -57,8 +57,9 @@ def test_thread_lists_the_work_of_a_turn_without_its_reply(tmp_path):
     ])
     one, two = Texts(logs, None).thread("sess1")["turns"]
     assert one["from"] == "2026-11-08T01:00:00Z" and one["text"] == "Fixed."
-    assert one["steps"] == [{"tool": "", "what": "I look first"}, {"tool": "Bash", "what": "ls"},
-                            {"tool": "Edit", "what": "/w/a.py", "wrote": True}, {"tool": "Odd", "what": ""}]
+    assert one["steps"] == [{"tool": "", "what": "I look first"}, {"tool": "Bash", "what": "ls", "id": "t1", "cmd": "ls"},
+                            {"tool": "Edit", "what": "/w/a.py", "id": "t2", "wrote": True, "files": [{"path": "/w/a.py", "add": 1, "del": 0}]},
+                            {"tool": "Odd", "what": "", "id": "t3"}]
     assert two["steps"] == [] and two["text"] == ""
     assert "steps" not in turns_of(logs / "proj" / "sess1.jsonl")[0]
 

@@ -100,7 +100,9 @@ export function ShortcutPopup() {
   }, [open]);
   if (!open) return null;
   return (
-      <Popup className="key-pop keys-pop" side="key-pop-back" portal label="Shortcuts" focus="box" onClose={() => setOpen(false)}>
+      // escape="capture": Change and Default leave the page when pressed, the focus is then on nothing and Esc must still
+      // close; before the Office and Present, which take Esc too
+      <Popup className="key-pop keys-pop" side="key-pop-back" portal label="Shortcuts" focus="box" escape="capture" onClose={() => setOpen(false)}>
         <div className="keys-pop-head muted small">Shortcuts · {SHORTCUT_COUNT} · {keyName("keys")} opens this · Esc closes · also in Settings</div>
         <ShortcutTable />
       </Popup>
